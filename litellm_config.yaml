@@ -1,0 +1,48 @@
+# ==========================================================================
+# LiteLLM Proxy 配置 —— 把华为云 MaaS 封装成统一的 OpenAI 格式
+# ==========================================================================
+# 启动: litellm --config litellm_config.yaml --port 4000
+#
+# 这一层是你整个 PGD 架构的模型网关。无论上层用 LangGraph 还是别的，
+# 都通过这个 proxy 调模型，好处：
+#   - 换模型不改业务代码（改这里的 model_name 即可）
+#   - 统一鉴权、成本统计、限流
+#   - fallback（主模型挂了自动切备用）
+# ==========================================================================
+
+model_list:
+  # ----- GLM-5.1：强推理，用于 TRD 分类这类需要思考的任务 -----
+  - model_name: glm-5.1                      # LangGraph 里用这个名字调
+    litellm_params:
+      model: openai/glm-5.1                  # openai/ 前缀 = 走 OpenAI 兼容协议
+      api_base: https://api-ap-southeast-1.modelarts-maas.com/openai/v1
+      api_key: os.environ/HUAWEI_MAAS_KEY
+
+  # ----- DeepSeek-V3.2：成本/速度均衡，用于元数据提取等高频任务 -----
+  - model_name: deepseek-v3.2
+    litellm_params:
+      model: openai/deepseek-v3.2
+      api_base: https://api-ap-southeast-1.modelarts-maas.com/openai/v1
+      api_key: os.environ/HUAWEI_MAAS_KEY
+
+  # ----- 备用：Qwen3-32B，用于 fallback -----
+  - model_name: qwen3-32b
+    litellm_params:
+      model: openai/qwen3-32b
+      api_base: https://api-ap-southeast-1.modelarts-maas.com/openai/v1
+      api_key: os.environ/HUAWEI_MAAS_KEY
+
+# --------------------------------------------------------------------------
+# 全局设置
+# --------------------------------------------------------------------------
+litellm_settings:
+  # MaaS 经常不支持某些 OpenAI 参数，drop_params 自动丢弃避免报错
+  drop_params: true
+  # 主模型失败时的 fallback 链
+  fallbacks:
+    - glm-5.1: ["qwen3-32b"]
+    - deepseek-v3.2: ["qwen3-32b"]
+
+general_settings:
+  # proxy 自己的鉴权 key，业务代码用这个连 proxy
+  master_key: sk-pgd-local-key              # ← 生产环境换成强随机值
